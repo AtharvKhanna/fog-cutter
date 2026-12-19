@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Fog cutter camera</title>
+<meta name="claude:search" content="A camera page that cuts haze and fog out of live video, photos and clips. A person points the camera, drags a divider between the original and the cleared view, measures how much more detail shows, picks haze, fog or thick fog, and saves the picture. Full-screen viewfinder with a pale fog-coloured control panel and orange accents. Also called a dehaze or defog tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#dde1db,#10231f);--ink:light-dark(#12302a,#e6ece6);--line:light-dark(#a9b5ad,#36504a);--hot:#ff5a24;--soft:light-dark(#4a625b,#a8bab3)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Overpass,system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;border:1.5px solid var(--line);background:none;border-radius:8px;padding:6px 12px;font-weight:600;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.go{background:var(--hot);border-color:var(--hot);color:#1d0a03}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#stage{flex:1;position:relative;background:#0b1715;overflow:hidden;touch-action:none;cursor:ew-resize}
+#view{position:absolute;display:block}
+.tag{position:absolute;bottom:12px;background:#12302ad9;color:#fff;font-size:14px;font-weight:600;padding:5px 9px 3px;border-radius:5px;pointer-events:none}
+#tagL{left:12px}#tagR{right:12px}
+#bar{position:absolute;top:0;bottom:0;width:44px;margin-left:-22px;display:grid;place-items:center;cursor:ew-resize}
+#bar::before{content:"";position:absolute;top:0;bottom:0;left:21px;width:2px;background:#fff}
+#bar svg{position:relative;width:44px;height:44px}
+#note{position:absolute;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top,0px));display:flex;justify-content:space-between;gap:10px;align-items:flex-start;pointer-events:none}
+#note span{background:#12302ad9;color:#fff;font-size:14px;padding:6px 10px 4px;border-radius:5px}
+#amt{flex:none;font-weight:600}
+#res{position:absolute;left:12px;right:12px;bottom:52px;max-width:420px;margin:auto;background:var(--bg);color:var(--ink);border-radius:10px;padding:14px;cursor:default;display:grid;gap:8px}
+#res b{font-size:20px;line-height:1.15}#res p{margin:0;font-size:14px}
+#res .b{display:grid;grid-template-columns:68px minmax(0,1fr) 44px;gap:8px;align-items:center;font-weight:600}
+#res i{display:block;height:16px;border-radius:3px;background:var(--soft)}#res #iB{background:var(--hot)}
+#res span:last-child{text-align:right}
+</style>
+<main id="stage">
+  <canvas id="view" aria-label="Viewfinder: original on the left of the divider, cleared view on the right"></canvas>
+  <span class="tag" id="tagL">Original</span><span class="tag" id="tagR">Cleared</span>
+  <div id="bar" role="slider" tabindex="0" aria-label="Compare divider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+    <svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18" fill="#ff5a24"/><path d="M18 15l-7 7 7 7M26 15l7 7-7 7" fill="none" stroke="#1d0a03" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </div>
+  <div id="note" role="status"><span id="msg">Drawn sample scene. Drag the divider to compare.</span><span id="amt">Haze 0%</span></div>
+  <div id="res" hidden role="status"><b id="rT"></b>
+    <div class="b"><span>Original</span><div><i id="iA"></i></div><span id="nA"></span></div>
+    <div class="b"><span>Cleared</span><div><i id="iB"></i></div><span id="nB"></span></div>
+    <p id="rP"></p><button id="rX">Close</button></div>
+</main>
+
+<style>
+#panel{padding:12px max(16px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));display:grid;gap:10px;width:100%;max-width:760px;margin:auto}
+.row{display:flex;gap:8px}.row>button{flex:1 1 auto;padding-inline:6px;white-space:nowrap}#presets>button{flex-basis:0}
+label{display:grid;grid-template-columns:76px minmax(0,1fr) 40px;gap:10px;align-items:center;font-weight:600}
+output{text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:36px;margin:0;accent-color:var(--hot)}
+#panel p{margin:0;font-size:14px;color:var(--soft)}
+@media(max-height:520px){#panel p,#lSteady{display:none}#panel{gap:6px;padding-top:8px}}
+</style>
+<section id="panel" aria-label="Controls">
+  <div class="row" id="presets">
+    <button data-s="55" data-n="20">Haze</button><button data-s="80" data-n="50" aria-pressed="true">Fog</button><button data-s="100" data-n="85">Thick fog</button>
+  </div>
+  <label for="str">Strength<input id="str" type="range" min="0" max="100" value="80"><output id="strO">80</output></label>
+  <label for="steady" id="lSteady">Steady<input id="steady" type="range" min="0" max="100" value="50"><output id="steadyO">50</output></label>
+  <div class="row">
+    <button class="go" id="cam">Start camera</button>
+    <button id="flip" hidden>Flip</button><button id="hold" hidden aria-pressed="false">Freeze</button>
+    <button id="clip" hidden>Film clip</button>
+    <button id="open">Open</button><button id="save">Save</button>
+  </div>
+  <button id="meas">Measure visibility gain</button>
+  <p>Test it standing still or parked. Never use it to drive: hidden hazards stay hidden. Nothing leaves your device.</p>
+</section>
+<input type="file" id="fAny" accept="image/*,video/*" hidden>
+<input type="file" id="fPhoto" accept="image/*" capture="environment" hidden>
+<input type="file" id="fClip" accept="video/*" capture="environment" hidden>
+
+<script>
+{
+const $=i=>document.getElementById(i), stage=$('stage'), view=$('view');
+const gl=view.getContext('webgl2',{alpha:false,antialias:false});
+const say=t=>{$('msg').textContent=t;$('msg').hidden=!t};
+
+/* ---------- state ---------- */
+let lastT=-1,src=null, W=0, H=0, live=false, dirty=true, frozen=false, split=.5, facing='environment', stream=null, fresh=true;
+const video=document.createElement('video'); video.playsInline=true; video.muted=true; video.setAttribute('playsinline','');
+const val=id=>+$(id).value/100;
+
+/* ---------- haze estimate, on a small copy of the frame ----------
+   Haze model: seen = scene*t + airlight*(1-t). The dark channel gives a rough t,
+   then a guided filter fits t = a*luma + b locally so it follows real edges. */
+const small=document.createElement('canvas'), sx=small.getContext('2d',{willReadFrequently:true});
+let w=0,h=0,n=0,R,G,B,Y,D,T,tmp,m1,m2,m3,m4,AB, A=[.8,.8,.8], lo=0, hi=1, hazeAmt=0;
+function alloc(){
+  const k=208/Math.max(W,H); w=small.width=Math.max(16,Math.round(W*k)); h=small.height=Math.max(16,Math.round(H*k)); n=w*h;
+  [R,G,B,Y,D,T,tmp,m1,m2,m3,m4]=Array.from({length:11},()=>new Float32Array(n)); AB=new Float32Array(n*2);
+}
+function minF(a,r){ // separable minimum
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){let m=9;for(let i=Math.max(0,x-r),e=Math.min(w-1,x+r);i<=e;i++){const v=a[y*w+i];if(v<m)m=v}tmp[y*w+x]=m}
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){let m=9;for(let i=Math.max(0,y-r),e=Math.min(h-1,y+r);i<=e;i++){const v=tmp[i*w+x];if(v<m)m=v}a[y*w+x]=m}
+}
+function box(a,r){ // running mean, in place
+  for(let y=0;y<h;y++){const o=y*w;let s=0,c=0;for(let i=0;i<r&&i<w;i++){s+=a[o+i];c++}
+    for(let x=0;x<w;x++){if(x+r<w){s+=a[o+x+r];c++}if(x-r-1>=0){s-=a[o+x-r-1];c--}tmp[o+x]=s/c}}
+  for(let x=0;x<w;x++){let s=0,c=0;for(let i=0;i<r&&i<h;i++){s+=tmp[i*w+x];c++}
+    for(let y=0;y<h;y++){if(y+r<h){s+=tmp[(y+r)*w+x];c++}if(y-r-1>=0){s-=tmp[(y-r-1)*w+x];c--}a[y*w+x]=s/c}}
+}
+const params=()=>{const s=val('str');return{omega:s*.97,floor:.5-.44*s}};
+function estimate(){
+  sx.drawImage(src,0,0,w,h);
+  const p=sx.getImageData(0,0,w,h).data, {omega,floor}=params(), ease=fresh?1:.12;
+  for(let i=0,j=0;i<n;i++,j+=4){const r=R[i]=p[j]/255,g=G[i]=p[j+1]/255,b=B[i]=p[j+2]/255;Y[i]=.299*r+.587*g+.114*b;D[i]=Math.min(r,g,b)}
+  // airlight: mean colour where the dark channel is brightest
+  minF(D,4);
+  const hist=new Uint32Array(256);for(let i=0;i<n;i++)hist[D[i]*255|0]++;
+  let cut=255,c=0;while(cut>0&&(c+=hist[cut])<n*.004)cut--;
+  let r=0,g=0,b=0,k=0;for(let i=0;i<n;i++)if((D[i]*255|0)>=cut){r+=R[i];g+=G[i];b+=B[i];k++}
+  [r,g,b].forEach((v,i)=>{const q=Math.min(.98,Math.max(.2,v/k));A[i]+=(q-A[i])*ease});
+  // transmission
+  let sum=0;
+  for(let i=0;i<n;i++)D[i]=Math.min(R[i]/A[0],G[i]/A[1],B[i]/A[2]);
+  minF(D,3);
+  for(let i=0;i<n;i++){const d=Math.min(1,D[i]);sum+=d;T[i]=1-omega*d}
+  hazeAmt+=(sum/n-hazeAmt)*ease;
+  // guided filter
+  const rad=Math.max(6,Math.round(Math.max(w,h)/16));
+  for(let i=0;i<n;i++){m1[i]=Y[i];m2[i]=T[i];m3[i]=Y[i]*T[i];m4[i]=Y[i]*Y[i]}
+  box(m1,rad);box(m2,rad);box(m3,rad);box(m4,rad);
+  for(let i=0;i<n;i++){const a=(m3[i]-m1[i]*m2[i])/(m4[i]-m1[i]*m1[i]+.0008);m4[i]=m2[i]-a*m1[i];m3[i]=a}
+  box(m3,rad);box(m4,rad);
+  const e2=fresh?1:.35;
+  for(let i=0;i<n;i++){AB[2*i]+=(m3[i]-AB[2*i])*e2;AB[2*i+1]+=(m4[i]-AB[2*i+1])*e2}
+  // levels of the recovered picture
+  const hs=new Uint32Array(256),ay=.299*A[0]+.587*A[1]+.114*A[2];
+  for(let i=0;i<n;i++){const t=Math.min(1,Math.max(floor,AB[2*i]*Y[i]+AB[2*i+1]));const j=(Y[i]-ay)/t+ay;hs[Math.min(255,Math.max(0,j*255|0))]++}
+  let a0=0,a1=255;for(let s=0;a0<255&&(s+=hs[a0])<n*.01;)a0++;for(let s=0;a1>0&&(s+=hs[a1])<n*.01;)a1--;
+  const st=Math.min(1,val('str')*1.2); let L=a0/255*st,U=1+(a1/255-1)*st; if(U-L<.3){const m=(U+L)/2;L=Math.max(0,m-.15);U=L+.3}
+  lo+=(L-lo)*ease;hi+=(U-hi)*ease;
+}
+
+/* ---------- full-resolution picture on the GPU ---------- */
+const VS=`#version 300 es
+in vec2 p;out vec2 uv;void main(){uv=p*.5+.5;gl_Position=vec4(p,0,1);}`;
+// averages still areas over time, which is what makes thick-fog detail rise above noise
+const ACC=`#version 300 es
+precision highp float;in vec2 uv;out vec4 o;uniform sampler2D cur,old;uniform float keep;
+void main(){vec2 s=1./vec2(textureSize(cur,0));vec3 c=texture(cur,uv).rgb,q=texture(old,uv).rgb,d=vec3(0);
+for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 k=uv+vec2(x,y)*s*1.5;d+=texture(cur,k).rgb-texture(old,k).rgb;}
+float m=length(d)/9.;o=vec4(mix(c,q,keep*(1.-smoothstep(.012,.05,m))),1);}`;
+const OUT=`#version 300 es
+precision highp float;in vec2 uv;out vec4 o;uniform sampler2D img,ab;uniform vec3 A;uniform float fl,split,lo,hi,st;
+float lum(vec3 c){return dot(c,vec3(.299,.587,.114));}
+void main(){vec2 u=vec2(uv.x,1.-uv.y),s=1./vec2(textureSize(img,0));vec3 c=texture(img,u).rgb;
+if(uv.x<split){o=vec4(c,1);return;}
+vec3 b=(texture(img,u+vec2(s.x,0)).rgb+texture(img,u-vec2(s.x,0)).rgb+texture(img,u+vec2(0,s.y)).rgb+texture(img,u-vec2(0,s.y)).rgb)*.25;
+vec2 k=texture(ab,u).rg;float t=clamp(k.x*lum(c)+k.y,fl,1.);
+vec3 clean=mix(c,b,smoothstep(.35,.08,t)*.7);          // calm the noisiest, foggiest parts
+clean+=(c-b)*.6*st*smoothstep(.2,.6,t);                // crisp edges where signal is good
+float g=lum(A);vec3 air=mix(vec3(1),A/g,st);           // also removes the fog's colour cast
+vec3 j=(clean/air-g)/t+g;
+j=(j-lo)/(hi-lo);float l=lum(j);j=mix(vec3(l),j,1.+.15*st);
+j=max(j,0.);j=mix(j,pow(j,vec3(.88)),st);o=vec4(j,1);}`;
+let pA,pO,tCur,tAB,acc=[],fb,cur=0,half=false;
+function prog(f){const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,f]]){const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(x));gl.attachShader(p,x)}
+  gl.bindAttribLocation(p,0,'p');gl.linkProgram(p);const u={};for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){const a=gl.getActiveUniform(p,i).name;u[a]=gl.getUniformLocation(p,a)}return{p,u}}
+function tex(){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);return t}
+const use=(i,t)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t)};
+function boot(){
+  half=!!(gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float'));
+  pA=prog(ACC);pO=prog(OUT);tCur=tex();tAB=tex();fb=gl.createFramebuffer();acc=[tex(),tex()];
+  const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+}
+function size(nw,nh){
+  W=nw;H=nh;view.width=W;view.height=H;alloc();fresh=true;
+  for(const t of acc){use(0,t);half?gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,W,H,0,gl.RGBA,gl.HALF_FLOAT,null):gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,null)}
+  fit();
+}
+function ingest(){ // take in a new frame
+  estimate();
+  use(0,tCur);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,src);
+  use(1,acc[cur]);gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,acc[1-cur],0);
+  gl.viewport(0,0,W,H);gl.useProgram(pA.p);gl.uniform1i(pA.u.cur,0);gl.uniform1i(pA.u.old,1);gl.uniform1f(pA.u.keep,fresh||!live?0:val('steady')*(half?.94:.8));
+  gl.drawArrays(gl.TRIANGLES,0,3);gl.bindFramebuffer(gl.FRAMEBUFFER,null);cur=1-cur;fresh=false;if(test&&live)collect();
+}
+function paint(s=split){
+  use(0,acc[cur]);use(1,tAB);gl.texImage2D(gl.TEXTURE_2D,0,gl.RG16F,w,h,0,gl.RG,gl.FLOAT,AB);
+  gl.viewport(0,0,W,H);gl.useProgram(pO.p);const u=pO.u;
+  gl.uniform1i(u.img,0);gl.uniform1i(u.ab,1);gl.uniform3fv(u.A,A);gl.uniform1f(u.fl,params().floor);gl.uniform1f(u.split,s);gl.uniform1f(u.lo,lo);gl.uniform1f(u.hi,hi);gl.uniform1f(u.st,val('str'));
+  gl.drawArrays(gl.TRIANGLES,0,3);
+}
+let lastN=0;
+function loop(now){
+  requestAnimationFrame(loop);
+  if(!src)return;
+  if(live&&!frozen){
+    if(video.readyState<2||video.currentTime===lastT)return;
+    lastT=video.currentTime;
+    if(video.videoWidth!==W||video.videoHeight!==H)size(video.videoWidth,video.videoHeight);
+    ingest();paint();dirty=false;
+  }else if(dirty){dirty=false;if(!live){fresh=true;ingest()}paint()}
+  if(now-lastN>400){lastN=now;$('amt').textContent='Haze '+Math.round(Math.min(1,hazeAmt)*100)+'%'}
+}
+
+/* ---------- viewfinder layout and divider ---------- */
+let box2={l:0,w:1};
+function fit(){
+  const r=stage.getBoundingClientRect();if(!W||!r.width)return;
+  const a=r.width/r.height,b=W/H,near=Math.abs(Math.log(a/b))<.3; // fill the screen when shapes nearly match
+  const k=(near?Math.max:Math.min)(r.width/W,r.height/H),cw=W*k,ch=H*k,l=(r.width-cw)/2;
+  Object.assign(view.style,{width:cw+'px',height:ch+'px',left:l+'px',top:(r.height-ch)/2+'px'});box2={l,w:cw,full:r.width};place();
+}
+function place(){const x=Math.min(box2.full,Math.max(0,box2.l+split*box2.w));$('bar').style.left=x+'px';$('bar').setAttribute('aria-valuenow',Math.round(split*100));$('tagL').hidden=x<90;$('tagR').hidden=x>box2.full-90;dirty=true}
+const move=e=>{const r=stage.getBoundingClientRect();let x=e.clientX-r.left;if(x<14)x=0;if(x>r.width-14)x=r.width;split=Math.min(1,Math.max(0,(x-box2.l)/box2.w));place()};
+stage.addEventListener('pointerdown',e=>{stage.setPointerCapture(e.pointerId);move(e)});
+stage.addEventListener('pointermove',e=>{if(stage.hasPointerCapture(e.pointerId))move(e)});
+$('bar').addEventListener('keydown',e=>{const d={ArrowLeft:-.05,ArrowRight:.05,Home:-1,End:1}[e.key];if(d){e.preventDefault();split=Math.min(1,Math.max(0,split+d));place()}});
+
+/* ---------- sources ---------- */
+function stop(){test=null;$('meas').disabled=false;$('res').hidden=true;stream?.getTracks().forEach(t=>t.stop());stream=null;video.pause();video.srcObject=null;if(video.src){URL.revokeObjectURL(video.src);video.removeAttribute('src')}live=false;setFreeze(false);lastT=-1;$('hold').hidden=$('flip').hidden=true}
+function setFreeze(f){frozen=f;$('hold').setAttribute('aria-pressed',f);$('hold').textContent=f?'Resume':'Freeze';if(live&&!stream)f?video.pause():video.play().catch(()=>{})}
+function still(c){stop();src=c;size(c.width,c.height);dirty=true}
+const framed=window.top!==window||!!window.claude;
+const canLive=!framed&&isSecureContext&&!!navigator.mediaDevices?.getUserMedia;
+async function startCam(){
+  stop();say('Waiting for camera permission…');
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720}}});
+    video.srcObject=stream;await video.play();src=video;live=true;fresh=true;size(video.videoWidth,video.videoHeight);
+    $('hold').hidden=$('flip').hidden=false;$('cam').textContent='Stop';say('Hold still for a second: steady frames show more.');setTimeout(()=>{if(live)say('')},5000);
+    stream.getVideoTracks()[0].onended=()=>{if(live)endCam()};
+  }catch(e){
+    stop();$('cam').textContent='Start camera';sample();
+    say({NotAllowedError:'Camera is blocked. Allow it for this site in your browser settings, then try again.',NotFoundError:'No camera found. You can open a photo or clip instead.',NotReadableError:'Another app is using the camera. Close it and try again.'}[e.name]||'The camera could not start. You can open a photo or clip instead.');
+  }
+}
+function endCam(){stop();$('cam').textContent='Start camera';sample()}
+async function load(f){
+  if(!f)return;if(canLive)$('cam').textContent='Start camera';
+  const url=URL.createObjectURL(f);
+  try{
+    if(f.type.startsWith('video')){
+      stop();video.src=url;video.loop=true;await video.play();src=video;live=true;fresh=true;size(video.videoWidth,video.videoHeight);$('hold').hidden=false;
+    }else{
+      const i=new Image();i.src=url;await i.decode();const k=Math.min(1,2048/Math.max(i.naturalWidth,i.naturalHeight)),c=document.createElement('canvas');
+      c.width=Math.round(i.naturalWidth*k);c.height=Math.round(i.naturalHeight*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(url);still(c);
+    }
+    say('');
+  }catch(e){sample();say('That file could not be opened. Try a JPEG, PNG or MP4.')}
+}
+$('cam').onclick=()=>canLive?(stream?endCam():startCam()):$('fPhoto').click();
+$('flip').onclick=()=>{facing=facing==='environment'?'user':'environment';startCam()};
+$('hold').onclick=()=>setFreeze(!frozen);
+$('open').onclick=()=>$('fAny').click();$('clip').onclick=()=>$('fClip').click();
+for(const i of['fAny','fPhoto','fClip'])$(i).onchange=e=>{load(e.target.files[0]);e.target.value=''};
+if(!canLive){$('cam').textContent='Take photo';$('clip').hidden=false}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&live&&!frozen)video.play().catch(()=>{})});
+
+/* ---------- visibility test ----------
+   Splits the picture into blocks and counts those with at least 5% contrast,
+   the usual limit for seeing an object through haze. A block only counts if its
+   detail was really in the original, above the camera's own noise. */
+let test=null; const FR=16;
+function collect(){
+  const {floor}=params(),st=val('str'),ay=.299*A[0]+.587*A[1]+.114*A[2];
+  test.a??=new Float32Array(n);test.q??=new Float32Array(n);test.c??=new Float32Array(n);
+  if(test.a.length!==n){test=null;return say('The view changed. Try the test again.')}
+  for(let i=0;i<n;i++){const t=Math.min(1,Math.max(floor,AB[2*i]*Y[i]+AB[2*i+1]));let j=Math.min(1,Math.max(0,((Y[i]-ay)/t+ay-lo)/(hi-lo)));j+=(Math.pow(j,.88)-j)*st;test.a[i]+=Y[i];test.q[i]+=Y[i]*Y[i];test.c[i]+=j}
+  if(++test.k>=test.need)finish();
+}
+function finish(){
+  const {a,q,c,k}=test;test=null;const S=8;let tot=0,va=0,vc=0,moved=0;
+  for(let y=0;y+S<=h;y+=S)for(let x=0;x+S<=w;x+=S){
+    let m=0,mm=0,d=0,dd=0,nv=0,g2=0;
+    for(let j=0;j<S;j++)for(let i=0;i<S;i++){const o=(y+j)*w+x+i,u=a[o]/k,v=c[o]/k;m+=u;mm+=u*u;d+=v;dd+=v*v;nv+=Math.max(0,q[o]/k-u*u);if(i)g2+=(u-a[o-1]/k)**2}
+    const N=S*S;m/=N;d/=N;nv/=N;const sa=Math.sqrt(Math.max(0,mm/N-m*m)),sc=Math.sqrt(Math.max(0,dd/N-d*d));
+    // random grain differs as much between neighbours as across the block; real shapes do not
+    const grain=Math.sqrt(g2/(S*(S-1))/2),real=sa>Math.max(.004,2*Math.sqrt(nv/k),1.4*grain);tot++;if(Math.sqrt(nv)>.03)moved++;
+    if(real&&2*sa/(m+.05)>=.05)va++;if(real&&2*sc/(d+.05)>=.05)vc++;
+  }
+  $('meas').disabled=false;
+  if(moved/tot>.2){say('Too much movement to measure. Rest the phone on something still and try again.');return}
+  const A1=Math.round(va/tot*100),C1=Math.round(vc/tot*100),g=C1-A1;say('');
+  $('rT').textContent=g>2?`Detail shows in ${g} points more of the picture`:g<-2?'Clearing made this view worse':'No real gain in this view';
+  $('nA').textContent=A1+'%';$('nB').textContent=C1+'%';$('iA').style.width=A1+'%';$('iB').style.width=C1+'%';
+  $('rP').textContent='Share of the picture with visible contrast. '+(g>2?'Blank areas may still hide something.':'There may be little fog, or too little detail reaching the camera.');
+  $('res').hidden=false;
+}
+$('meas').onclick=()=>{
+  $('res').hidden=true;
+  if(live&&!frozen){test={k:0,need:FR};$('meas').disabled=true;say('Measuring. Hold still…');
+    const me=test;setTimeout(()=>{if(test===me){test=null;$('meas').disabled=false;say('The test did not finish. Try again.')}},9000)}
+  else{test={k:0,need:1};collect()}
+};
+$('rX').onclick=()=>{$('res').hidden=true};
+$('res').addEventListener('pointerdown',e=>e.stopPropagation());
+
+/* ---------- controls ---------- */
+const show=()=>{$('strO').value=$('str').value;$('steadyO').value=$('steady').value;for(const b of $('presets').children)b.setAttribute('aria-pressed',b.dataset.s===$('str').value&&b.dataset.n===$('steady').value);dirty=true};
+$('str').oninput=$('steady').oninput=show;
+$('presets').onclick=e=>{const b=e.target.closest('button');if(b){$('str').value=b.dataset.s;$('steady').value=b.dataset.n;show()}};
+let dl=null;if(window.claude?.use){$('save').hidden=true;claude.use('downloads').then(d=>{dl=d;if(d)$('save').hidden=false}).catch(()=>{})}
+$('save').onclick=()=>{
+  paint(0);view.toBlob(async b=>{
+    const d=new Date(),z=x=>String(x).padStart(2,'0'),name=`cleared-${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.jpg`;
+    try{
+      if(dl)await dl.save({filename:name,data:b});
+      else{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000)}
+    }catch(e){say('The picture was not saved.')}
+  },'image/jpeg',.93);dirty=true;
+};
+
+/* ---------- drawn sample: layers fade by distance exactly as the haze model says ---------- */
+function sample(){
+  const r=stage.getBoundingClientRect(),c=document.createElement('canvas'),k=1100/Math.max(r.width,r.height,1);
+  const cw=c.width=Math.max(300,Math.round(r.width*k)),ch=c.height=Math.max(300,Math.round(r.height*k)),g=c.getContext('2d');
+  let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647,u=Math.min(cw,ch)/100,air=[206,211,208],hz=ch*.46;
+  const fog=(hex,t)=>{const v=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));return`rgb(${v.map((x,i)=>Math.round(x*t+air[i]*(1-t)))})`};
+  g.fillStyle=fog('#7fb0d8',.1);g.fillRect(0,0,cw,ch);
+  const ridge=(y,amp,col,t)=>{g.fillStyle=fog(col,t);g.beginPath();g.moveTo(0,ch);for(let x=0;x<=cw;x+=4)g.lineTo(x,y+Math.sin(x/cw*7+y)*amp+Math.sin(x/cw*17+y*2)*amp*.35);g.lineTo(cw,ch);g.fill()};
+  const tree=(x,y,s,t)=>{g.fillStyle=fog('#4a3524',t);g.fillRect(x-s*.04,y-s*.2,s*.08,s*.22);for(let i=0;i<4;i++){const b=y-s*.15-i*s*.2,q=s*(.3-i*.06);g.fillStyle=fog(i%2?'#2c6b3c':'#235a33',t);g.beginPath();g.moveTo(x-q,b);g.quadraticCurveTo(x,b-s*.05,x+q,b);g.lineTo(x,b-s*.36);g.fill()}};
+  ridge(hz-u*15,u*5,'#4f6f8c',.12);ridge(hz-u*5,u*3,'#3f7052',.2);
+  for(let i=0;i<16;i++)tree(rnd()*cw,hz+u*(1+rnd()*2),u*(9+rnd()*5),.24);
+  // ground and road get clearer towards the viewer
+  const depth=y=>Math.exp(-.095/Math.max(.028,(y-hz)/ch)),vx=cw*.56,half=y=>(y-hz)/(ch-hz)*cw*.42+u*.8;
+  for(let y=Math.floor(hz);y<ch;y++){const t=Math.max(.1,depth(y));g.fillStyle=fog('#5c8a3a',t);g.fillRect(0,y,cw,1);g.fillStyle=fog('#3d4146',t);g.fillRect(vx-half(y),y,half(y)*2,1);
+    g.fillStyle=fog('#f4f1e6',t);const q=half(y);g.fillRect(vx-q*.93,y,q*.05,1);g.fillRect(vx+q*.88,y,q*.05,1);if(Math.sin(60/((y-hz)/ch+.045))>.0)g.fillRect(vx-q*.025,y,q*.05,1)}
+  const at=(f,side,s)=>{const y=hz+(ch-hz)*f;return[vx+side*(half(y)*1.12+s*.4),y,s,Math.max(.14,depth(y))]};
+  // oncoming red van
+  {const y=hz+(ch-hz)*.3,t=depth(y),s=u*17,x=vx+half(y)*.45;g.fillStyle=fog('#151515',t);g.fillRect(x-s*.42,y-s*.12,s*.2,s*.16);g.fillRect(x+s*.22,y-s*.12,s*.2,s*.16);
+   g.fillStyle=fog('#c8281e',t);g.beginPath();g.moveTo(x-s*.46,y-s*.05);g.lineTo(x-s*.46,y-s*.5);g.lineTo(x-s*.36,y-s*.92);g.lineTo(x+s*.36,y-s*.92);g.lineTo(x+s*.46,y-s*.5);g.lineTo(x+s*.46,y-s*.05);g.fill();
+   g.fillStyle=fog('#22343f',t);g.beginPath();g.moveTo(x-s*.38,y-s*.5);g.lineTo(x-s*.3,y-s*.84);g.lineTo(x+s*.3,y-s*.84);g.lineTo(x+s*.38,y-s*.5);g.fill();
+   g.fillStyle=fog('#fff3c4',Math.min(1,t*1.6));for(const d of[-.32,.32]){g.beginPath();g.arc(x+s*d,y-s*.28,s*.08,0,7);g.fill()}g.fillStyle=fog('#1b1b1b',t);g.fillRect(x-s*.18,y-s*.34,s*.36,s*.12)}
+  for(const[f,sd,s]of[[.16,-1,20],[.2,1,24],[.34,-1,36],[.52,1,52],[.6,-1,62]])tree(...at(f,sd,u*s));
+  // bend sign
+  {const[x,y,s,t]=[vx-half(hz+(ch-hz)*.45)*1.12,hz+(ch-hz)*.45,u*22,depth(hz+(ch-hz)*.45)];g.fillStyle=fog('#70757a',t);g.fillRect(x-s*.03,y-s,s*.06,s);g.save();g.translate(x,y-s*1.05);g.rotate(Math.PI/4);g.fillStyle=fog('#1a1a1a',t);g.fillRect(-s*.27,-s*.27,s*.54,s*.54);g.fillStyle=fog('#f6b800',t);g.fillRect(-s*.24,-s*.24,s*.48,s*.48);g.restore();
+   g.strokeStyle=fog('#1a1a1a',t);g.lineWidth=s*.07;g.beginPath();g.moveTo(x-s*.06,y-s*.86);g.quadraticCurveTo(x-s*.06,y-s*1.08,x+s*.1,y-s*1.18);g.stroke()}
+  const d=g.getImageData(0,0,cw,ch);for(let i=0;i<d.data.length;i+=4){const q=(rnd()-.5)*3;d.data[i]+=q;d.data[i+1]+=q;d.data[i+2]+=q}g.putImageData(d,0,0);
+  still(c);say('Drawn sample scene. Drag the divider to compare.');
+}
+
+if(!gl){$('res').hidden=true;say('This browser has no WebGL 2, which the clearing needs. Try a current Chrome, Safari or Firefox.');$('panel').inert=true}
+else{
+  view.addEventListener('webglcontextlost',e=>{e.preventDefault();src=null});
+  view.addEventListener('webglcontextrestored',()=>{boot();if(stream){src=video;size(video.videoWidth,video.videoHeight)}else sample()});
+  boot();sample();new ResizeObserver(fit).observe(stage);requestAnimationFrame(loop);
+}
+}
+</script>
+</body>
+</html>
