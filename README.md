@@ -2,6 +2,8 @@
 
 Camera page that reduces haze and fog in live video, photos and clips.
 
+**[Try the live demo](https://atharvkhanna.github.io/fog-cutter/)**
+
 **Never use it to drive. Hazards hidden by fog stay hidden.**
 
 ## Features
